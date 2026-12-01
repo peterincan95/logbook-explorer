@@ -13,6 +13,7 @@ import "@esri/calcite-components/components/calcite-combobox";
 import "@esri/calcite-components/components/calcite-combobox-item";
 import "@esri/calcite-components/components/calcite-icon";
 import "@esri/calcite-components/components/calcite-input";
+import "@esri/calcite-components/components/calcite-popover";
 import "@esri/calcite-components/components/calcite-slider";
 import "@esri/calcite-components/components/calcite-tooltip";
 import "@arcgis/map-components/components/arcgis-map";
@@ -20,6 +21,7 @@ import "@arcgis/map-components/components/arcgis-zoom";
 import "@arcgis/map-components/components/arcgis-home";
 
 import Viewpoint from "@arcgis/core/Viewpoint.js";
+import Extent from "@arcgis/core/geometry/Extent.js";
 import CSVLayer from "@arcgis/core/layers/CSVLayer.js";
 import GeoJSONLayer from "@arcgis/core/layers/GeoJSONLayer.js";
 import GraphicsLayer from "@arcgis/core/layers/GraphicsLayer.js";
@@ -63,12 +65,30 @@ function parseKeywords(csv) {
     .filter((k) => k && k.label && k.words);
 }
 
-function pointsLayer() {
+// Points coloured by nationality, growing with zoom; `scale` multiplies the size
+function pointRenderer(scale = 1) {
   // Opacity is set on each point's colour, not the layer, so overlapping
   // points build up and look more solid.
   const marker = (color) => ({
-    type: "simple-marker", size: mapConfig.pointSize, color: withAlpha(color, mapConfig.pointOpacity), outline: null,
+    type: "simple-marker", size: mapConfig.pointSize * scale, color: withAlpha(color, mapConfig.pointOpacity), outline: null,
   });
+  return {
+    type: "unique-value",
+    field: "nat",
+    defaultSymbol: marker(mapConfig.otherPointColor),
+    uniqueValueInfos: nationalities.map((n) => ({ value: n.value, label: n.label, symbol: marker(n.color) })),
+    // Points grow as you zoom in: size by view scale (Web Mercator scale at zoom z)
+    visualVariables: [{
+      type: "size",
+      valueExpression: "$view.scale",
+      stops: mapConfig.pointSizeByZoom
+        .map(([zoom, size]) => ({ value: scaleAtZoom(zoom), size: size * scale }))
+        .sort((a, b) => a.value - b.value),
+    }],
+  };
+}
+
+function pointsLayer() {
   return new CSVLayer({
     url: dataUrl(dataFiles.points),
     title: strings.pageTitle,
@@ -76,20 +96,7 @@ function pointsLayer() {
     longitudeField: "lon",
     outFields: ["point_id", "nat", "company", "origin", "dest", "year", "ship", "date", "track"],
     popupEnabled: false,
-    renderer: {
-      type: "unique-value",
-      field: "nat",
-      defaultSymbol: marker(mapConfig.otherPointColor),
-      uniqueValueInfos: nationalities.map((n) => ({ value: n.value, label: n.label, symbol: marker(n.color) })),
-      // Points grow as you zoom in: size by view scale (Web Mercator scale at zoom z)
-      visualVariables: [{
-        type: "size",
-        valueExpression: "$view.scale",
-        stops: mapConfig.pointSizeByZoom
-          .map(([zoom, size]) => ({ value: scaleAtZoom(zoom), size }))
-          .sort((a, b) => a.value - b.value),
-      }],
-    },
+    renderer: pointRenderer(),
   });
 }
 
@@ -354,10 +361,22 @@ async function main() {
     if (lines && style !== lineStyle) lines.renderer = lineStyles[style];
     lineStyle = style;
   };
+  // Points: larger while one voyage or an expedition is shown
+  let pointScale = 1;
+  const setPointScale = (scale) => {
+    if (scale !== pointScale) layer.renderer = pointRenderer(scale);
+    pointScale = scale;
+  };
+  // The single-voyage look (bolder line, larger points), also used for expeditions
+  const setFocusStyle = (on) => {
+    setLineStyle(on ? "voyage" : "all");
+    setPointScale(on ? mapConfig.voyagePointScale : 1);
+  };
+  let zoomedExpedition = null;   // the expedition last zoomed to
 
   async function applyVoyage(mine) {
     const where = `track = ${voyage}`;
-    setLineStyle("voyage");
+    setFocusStyle(true);
     showPoints(true);
     layerView.filter = new FeatureFilter({ where });
     markers.removeAll();
@@ -369,7 +388,7 @@ async function main() {
 
   async function applyPlace(mine) {
     const where = `origin = ${place} OR dest = ${place}`;
-    setLineStyle("all");
+    setFocusStyle(false);
     showPoints(false);
     layerView.filter = new FeatureFilter({ where });
     markers.removeAll();
@@ -403,12 +422,45 @@ async function main() {
     panel.setVoyageMode(true);
     popup.close();
     const mine = ++run;
-    const [extent] = await Promise.all([layer.queryExtent({ where: `track = ${track}` }), applyVoyage(mine)]);
-    if (mine === run && extent.extent) {
-      const ext = extent.extent;
-      await mapEl.view.goTo(ext.width || ext.height ? ext.expand(1.3) : { target: ext.center, zoom: 8 })
-        .catch(() => {});
+    await Promise.all([zoomToWhere(mine, `track = ${track}`), applyVoyage(mine)]);
+  }
+
+  // Zoom to the log entries matching `where`. Routes that cross the 180th
+  // meridian are measured across it (west longitudes + 360), so the view
+  // frames the Pacific instead of the whole world.
+  async function zoomToWhere(mine, where) {
+    const { features } = await layer.queryFeatures({ where, returnGeometry: true, outSpatialReference: { wkid: 4326 } });
+    if (mine !== run || !features.length) return;
+    const lats = features.map((f) => f.geometry.y);
+    let lons = features.map((f) => f.geometry.x);
+    const span = (v) => Math.max(...v) - Math.min(...v);
+    const shifted = lons.map((x) => (x < 0 ? x + 360 : x));
+    if (span(shifted) < span(lons)) lons = shifted;
+    const R = 20037508.342789244 / 180;   // Web Mercator metres per degree of longitude
+    const y = (lat) => Math.log(Math.tan(((90 + Math.max(-85, Math.min(85, lat))) * Math.PI) / 360)) / (Math.PI / 180) * R;
+    const extent = new Extent({
+      xmin: Math.min(...lons) * R, xmax: Math.max(...lons) * R,
+      ymin: y(Math.min(...lats)), ymax: y(Math.max(...lats)),
+      spatialReference: { wkid: 3857 },
+    });
+    if (!extent.width && !extent.height) {
+      await mapEl.view.goTo({ target: extent.center, zoom: 8 }).catch(() => {});
+      return;
     }
+    // Scale that fits the extent (with a margin), but never so far out that
+    // the world no longer fills the view (round-the-world routes): the view
+    // snaps to whole zoom levels, so stop at the first one where the world
+    // (256 px at zoom 0) is at least as wide and tall as the view.
+    const { width, height } = mapEl.view;
+    const fit = Math.max(extent.width / width, extent.height / height) * 1.3 * 96 / 0.0254;
+    const minZoom = Math.ceil(Math.log2(Math.max(width, height) / 256));
+    const scale = Math.min(fit, scaleAtZoom(minZoom));
+    // If the whole route can't fit, centre on where most of its entries are
+    const median = (v) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)];
+    const center = fit > scale
+      ? { type: "point", x: median(lons) * R, y: y(median(lats)), spatialReference: { wkid: 3857 } }
+      : extent.center;
+    await mapEl.view.goTo({ target: center, scale }).catch(() => {});
   }
 
   function leaveVoyage() {
@@ -422,9 +474,15 @@ async function main() {
     const mine = ++run;
     if (voyage != null) return applyVoyage(mine);
     if (place != null) return applyPlace(mine);
-    setLineStyle("all");
+    // An expedition (Expeditions filter) gets the single-voyage look and is zoomed to
+    const expedition = state.voyage != null;
+    setFocusStyle(expedition);
     const where = buildWhere(state);
-    showPoints(keywordActive(state));
+    showPoints(expedition || keywordActive(state));
+    if (state.voyage !== zoomedExpedition) {
+      zoomedExpedition = state.voyage;
+      if (expedition) zoomToWhere(mine, where);
+    }
     let objectIds = null;
     if (keywordActive(state)) {
       objectIds = await keywordIds();
@@ -479,13 +537,13 @@ async function main() {
     else popup.openLocation(hit.graphic.geometry, a);
   });
   panel.setCount(total, (await visibleTracks(layer, "1=1", null)).length);
-  setUpTooltip(mapEl.view, layer, () => voyage != null || keywordActive(state));
+  setUpTooltip(mapEl.view, layer, () => voyage != null || state.voyage != null || keywordActive(state));
   // Ring on hover: locations always, log entries wherever they're showing
   const ring = new GraphicsLayer({ title: "hover", listMode: "hide" });
   mapEl.map.add(ring);
   setUpHoverRing(mapEl.view, ring,
     () => [...placeLayers, ...(layerView.suspended ? [] : [layer])],
-    (hit) => (hit.layer === layer ? pointSizeAt(mapEl.view.scale) : mapConfig.locationSymbolSize));
+    (hit) => (hit.layer === layer ? pointSizeAt(mapEl.view.scale) * pointScale : mapConfig.locationSymbolSize));
   document.body.classList.remove("loading");
   showInfo();
 }

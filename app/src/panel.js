@@ -2,6 +2,7 @@
 import { strings } from "./config/strings.js";
 import { nationalities } from "./config/nationalities.js";
 import { companies } from "./config/companies.js";
+import { voyages } from "./config/voyages.js";
 import { isActive, keywordActive } from "./filters.js";
 import { el } from "./dom.js";
 
@@ -147,13 +148,38 @@ export function buildPanel(root, { state, onChange, locations, keywords, years, 
   });
   const dateBlock = block(strings.sections.dates, slider);
 
-  const blocks = [natBlock, voyageBlock, companyBlock, keywordBlock, dateBlock];
+  // Notable voyages: like the company chips, but only one can be on at a time.
+  // The info button opens a short text popover.
+  const voyageChipEls = [];
+  const voyageChips = voyages.map((v) => {
+    const infoId = `voyage-info-${v.id}`;
+    const info = el("button", { type: "button", class: "chip-info", id: infoId,
+                                "aria-label": strings.voyageInfoButton(v.label), title: strings.voyageInfoButton(v.label) },
+      el("calcite-icon", { icon: "information-f", scale: "s", "aria-hidden": "true" }));
+    const toggleChip = chip(v.label, {
+      className: "chip-company",
+      onToggle: (on) => {
+        if (on) for (const other of voyageChipEls) if (other !== toggleChip) other.setAttribute("aria-pressed", "false");
+        state.voyage = on ? v.id : null;
+        changed();
+      },
+    });
+    voyageChipEls.push(toggleChip);
+    const pop = el("calcite-popover", { "reference-element": infoId, label: v.label, "auto-close": true, closable: true,
+                                        placement: "top", "overlay-positioning": "fixed", class: "info-popover" },
+      el("p", { class: "popover-text" }, strings.voyageInfo[v.id] ?? ""));
+    return el("span", { class: "company-chip" }, info, toggleChip, pop);
+  });
+  const voyagesBlock = block(strings.sections.voyages, el("div", { class: "chip-row" }, voyageChips));
+
+  const blocks = [natBlock, voyageBlock, companyBlock, keywordBlock, dateBlock, voyagesBlock];
   sectionActive = [
     [natBlock, () => state.nationalities.size > 0],
     [voyageBlock, () => state.origin != null || state.destination != null],
     [companyBlock, () => state.companies.size > 0],
     [keywordBlock, () => keywordActive(state)],
     [dateBlock, () => state.years != null],
+    [voyagesBlock, () => state.voyage != null],
   ];
   const body = el("div", { class: "panel-body" }, blocks);
   root.append(header, body);
@@ -169,7 +195,7 @@ export function buildPanel(root, { state, onChange, locations, keywords, years, 
     state.nationalities.clear();
     state.companies.clear();
     state.keywords.clear();
-    state.origin = state.destination = state.years = null;
+    state.origin = state.destination = state.years = state.voyage = null;
     state.text = "";
     root.querySelectorAll(".chip[aria-pressed='true']").forEach((b) => b.setAttribute("aria-pressed", "false"));
     for (const box of [origin, dest]) {

@@ -34,8 +34,10 @@ export const mapConfig = {
   lineWidth: 0.6,        // px
   lineOpacity: 0.2,      // opacity of each line (0-1); overlapping lines add up
   // The voyage line while one voyage is shown (popup's Show Voyage button)
-  voyageLineWidth: 2,
+  // Single voyage (popup Show Voyage) and Expeditions: bolder line, larger points
+  voyageLineWidth: 1.4,
   voyageLineOpacity: 0.9,
+  voyagePointScale: 1.5,   // point size x this (points still grow with zoom)
 
   otherPointColor: "#6b6b6b",   // nationalities not listed in nationalities.js
   locationMarkerColor: "#5e1a24",

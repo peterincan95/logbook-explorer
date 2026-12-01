@@ -16,6 +16,7 @@ export const strings = {
     company: "Company",
     keyword: "Keyword",
     dates: "Date range",
+    voyages: "Expeditions",
   },
 
   voyage: {
@@ -76,6 +77,18 @@ export const strings = {
     ],
     close: "Start exploring",
   },
+
+  // Expeditions filter: the info button's text for each voyage, keyed by id in voyages.js
+  voyageInfo: {
+    dolphin: "The Dolphin was the first ship to circumnavigate the globe twice, first under the command of John Byron and then under Samuel Wallis. On Byron's voyage the Dolphin claimed the Falkland Islands for Britain, which nearly led to war with Spain, who had also claimed the islands.",
+    endeavour: "HMS Endeavour was Captain James Cook's ship on his first voyage of discovery. It circumnavigated the globe and became the first European ship to reach the east coast of Australia. Despite nearly being wrecked on the Great Barrier Reef, the Endeavour was repaired by its crew and returned to England.",
+    resolution: "Cook's ship on his second voyage, the Resolution was sent to circumnavigate the globe as far south as possible. During this voyage Cook disproved the existence of the mythical southern continent Terra Australis and tested a marine chronometer: a clock that allowed ships at sea to accurately determine their longitude.",
+    laperouse: "The French ships Boussole and Astrolabe set out under the Comte de La Pérouse to circumnavigate the globe. After leaving Australia, both ships were wrecked on the reefs of Vanikoro. Some of the survivors are thought to have been killed by islanders, while others built a small boat from the wreckage, left the island and were never seen again.",
+    "portlock-dixon": "Owned by the King George's Sound Company and commanded by Captain George Dixon, the Queen Charlotte sailed from England to Macau by way of Hawaii and Alaska. Dixon named the Queen Charlotte Islands, now Haida Gwaii, in western Canada during the voyage.",
+    malaspina: "Commanded by Alejandro Malaspina and José de Bustamante, the Spanish corvettes Descubierta and Atrevida set out on a five-year scientific expedition across Spain's empire in the Americas and the Pacific. On his return Malaspina was imprisoned for plotting against the king's chief minister, and the expedition's findings went largely unpublished for nearly a century.",
+    entrecasteaux: "Commanded by Bruni d'Entrecasteaux, the French ships Recherche and Espérance were sent to search for the lost La Pérouse expedition. They charted much of Tasmania and the southern coast of Australia, and passed within sight of Vanikoro, where La Pérouse had been wrecked, without stopping. d'Entrecasteaux died of scurvy before the voyage ended.",
+  },
+  voyageInfoButton: (voyage) => `About ${voyage}`,  // accessible name of a voyage's info button
 
   // Company info button: opens the company's Wikipedia page in a new tab
   companyLink: (company) => `${company} on Wikipedia (opens in a new tab)`,

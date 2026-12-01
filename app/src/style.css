@@ -334,6 +334,28 @@ body.loading .panel { visibility: hidden; }
 .chip-info:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .company-chip:has(.chip[aria-pressed="true"]) .chip-info { color: #fff; }
 
+/* Voyage info popover (outside the panel, so it takes the panel colours here) */
+.info-popover {
+  --calcite-popover-background-color: var(--panel-bg);
+  --calcite-popover-border-color: var(--gold-soft);
+  --calcite-popover-text-color: var(--text);
+  --calcite-popover-corner-radius: 6px;
+  --calcite-color-foreground-1: var(--panel-bg);
+  --calcite-color-text-1: var(--text);
+  --calcite-color-text-3: var(--gold);
+  --calcite-color-border-3: var(--gold-soft);
+  --calcite-color-focus: var(--gold);
+}
+.popover-text {
+  margin: 0;
+  padding: 10px 12px;
+  max-width: 260px;
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  line-height: 1.4;
+  color: var(--text);
+}
+
 /* Nationality chips take their colour from nationalities.js */
 .chip-nat { --chip-base: var(--nat-color); }
 
