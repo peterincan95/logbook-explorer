@@ -65,27 +65,66 @@ function parseKeywords(csv) {
     .filter((k) => k && k.label && k.words);
 }
 
+// Symbol settings for a class: its own value from nationalities.js (or
+// mapConfig.otherClass for the rest) when it has one, else the setting for all
+const classSetting = (cls, key) => cls?.[key] ?? mapConfig[key];
+
 // Points coloured by nationality, growing with zoom; `scale` multiplies the size
 function pointRenderer(scale = 1) {
   // Opacity is set on each point's colour, not the layer, so overlapping
   // points build up and look more solid.
-  const marker = (color) => ({
-    type: "simple-marker", size: mapConfig.pointSize * scale, color: withAlpha(color, mapConfig.pointOpacity), outline: null,
-  });
+  const marker = (color, cls) => {
+    const outlineWidth = classSetting(cls, "pointOutlineWidth");
+    return {
+      type: "simple-marker",
+      size: mapConfig.pointSize * scale * sizeFactor(cls),
+      color: withAlpha(color, classSetting(cls, "pointOpacity")),
+      outline: outlineWidth > 0
+        ? { color: withAlpha(classSetting(cls, "pointOutlineColor"), classSetting(cls, "pointOutlineOpacity")), width: outlineWidth }
+        : null,
+    };
+  };
+  // Points grow as you zoom in: size by view scale (Web Mercator scale at zoom z)
+  const stops = mapConfig.pointSizeByZoom
+    .map(([zoom, size]) => ({ value: scaleAtZoom(zoom), size: size * scale }))
+    .sort((a, b) => a.value - b.value);
+  // A class with its own size: the size comes from an expression (the
+  // size at this scale, times the class's factor), mapped 1:1 to pixels
+  const size = [...nationalities, mapConfig.otherClass].some((c) => sizeFactor(c) !== 1)
+    ? {
+      type: "size",
+      valueExpression: sizeExpression(stops),
+      stops: [{ value: 0, size: 0 }, { value: 100, size: 100 }],
+    }
+    : { type: "size", valueExpression: "$view.scale", stops };
   return {
     type: "unique-value",
     field: "nat",
-    defaultSymbol: marker(mapConfig.otherPointColor),
-    uniqueValueInfos: nationalities.map((n) => ({ value: n.value, label: n.label, symbol: marker(n.color) })),
-    // Points grow as you zoom in: size by view scale (Web Mercator scale at zoom z)
-    visualVariables: [{
-      type: "size",
-      valueExpression: "$view.scale",
-      stops: mapConfig.pointSizeByZoom
-        .map(([zoom, size]) => ({ value: scaleAtZoom(zoom), size: size * scale }))
-        .sort((a, b) => a.value - b.value),
-    }],
+    defaultSymbol: marker(mapConfig.otherPointColor, mapConfig.otherClass),
+    uniqueValueInfos: nationalities.map((n) => ({ value: n.value, label: n.label, symbol: marker(n.color, n) })),
+    visualVariables: [size],
   };
+}
+
+// A class's point size factor (pointSizeScale in nationalities.js)
+const sizeFactor = (cls) => cls?.pointSizeScale ?? 1;
+
+// Arcade: point size at the view scale (stops: [{value: scale, size}], by
+// increasing scale), times the point's class size factor
+function sizeExpression(stops) {
+  const cases = nationalities.map((n) => `${JSON.stringify(n.value)}, ${sizeFactor(n)}`).join(", ");
+  return `
+var s = $view.scale;
+var v = [${stops.map((p) => p.value).join(", ")}];
+var z = [${stops.map((p) => p.size).join(", ")}];
+var size = z[0];
+if (s >= v[Count(v) - 1]) { size = z[Count(z) - 1]; }
+else if (s > v[0]) {
+  for (var i = 1; i < Count(v); i++) {
+    if (s <= v[i]) { size = z[i - 1] + (z[i] - z[i - 1]) * (s - v[i - 1]) / (v[i] - v[i - 1]); break; }
+  }
+}
+return size * Decode($feature.nat, ${cases}, ${sizeFactor(mapConfig.otherClass)});`;
 }
 
 function pointsLayer() {
@@ -102,13 +141,16 @@ function pointsLayer() {
 
 // Voyage lines (lines.geojson): feature n is track n, and points carry the
 // track number, so the lines to show are the tracks of the points showing.
-function lineRenderer(width, opacity) {
-  const line = (color) => ({ type: "simple-line", width, color: withAlpha(color, opacity) });
+// widthKey, opacityKey: the settings to use (lineWidth or voyageLineWidth, ...)
+function lineRenderer(widthKey, opacityKey) {
+  const line = (color, cls) => ({
+    type: "simple-line", width: classSetting(cls, widthKey), color: withAlpha(color, classSetting(cls, opacityKey)),
+  });
   return {
     type: "unique-value",
     field: "nat",
-    defaultSymbol: line(mapConfig.otherPointColor),
-    uniqueValueInfos: nationalities.map((n) => ({ value: n.value, label: n.label, symbol: line(n.color) })),
+    defaultSymbol: line(mapConfig.otherPointColor, mapConfig.otherClass),
+    uniqueValueInfos: nationalities.map((n) => ({ value: n.value, label: n.label, symbol: line(n.color, n) })),
   };
 }
 
@@ -118,7 +160,7 @@ function linesLayer() {
     title: "voyages",
     outFields: ["nat"],
     popupEnabled: false,
-    renderer: lineRenderer(mapConfig.lineWidth, mapConfig.lineOpacity),
+    renderer: lineRenderer("lineWidth", "lineOpacity"),
   });
 }
 
@@ -148,6 +190,9 @@ async function yearHistogram(layer) {
 // points layer, and results from older moves are ignored. Only active from
 // mapConfig.tooltipMinZoom in, or at any zoom while anyZoom() is true (a
 // keyword filter or a single voyage is shown), and not for touch (no hover).
+// The local editor (src/editor/) has a mode on: the app ignores map clicks and hovers
+const editorActive = () => "editorMode" in document.body.dataset;
+
 // Point size (px) at a view scale, following mapConfig.pointSizeByZoom
 function pointSizeAt(scale) {
   const zoom = Math.log2(scaleAtZoom(0) / scale);
@@ -173,6 +218,11 @@ function setUpHoverRing(view, ringLayer, layers, sizeOf) {
   };
   view.on("pointer-move", async (event) => {
     const move = ++latestMove;
+    if (editorActive()) {   // the editor sets its own cursor
+      current = null;
+      ringLayer.removeAll();
+      return;
+    }
     const include = layers();
     if (!include.length || event.pointerType === "touch") return clear();
     const { results } = await view.hitTest(event, { include });
@@ -220,7 +270,7 @@ function setUpTooltip(view, layer, anyZoom = () => false) {
   const hide = () => { tooltip.open = false; };
   view.on("pointer-move", async (event) => {
     const move = ++latestMove;
-    if (!active() || event.pointerType === "touch") return hide();
+    if (!active() || event.pointerType === "touch" || editorActive()) return hide();
     const { results } = await view.hitTest(event, { include: [layer] });
     if (move !== latestMove) return;
     const hit = results.find((r) => r.type === "graphic");
@@ -352,10 +402,11 @@ async function main() {
   // One voyage on its own (from the popup's Show Voyage button). The panel
   // filters stay set and come back with the panel's back button.
   // Line style: stronger while one voyage is shown on its own
-  const lineStyles = {
-    all: lineRenderer(mapConfig.lineWidth, mapConfig.lineOpacity),
-    voyage: lineRenderer(mapConfig.voyageLineWidth, mapConfig.voyageLineOpacity),
-  };
+  const makeLineStyles = () => ({
+    all: lineRenderer("lineWidth", "lineOpacity"),
+    voyage: lineRenderer("voyageLineWidth", "voyageLineOpacity"),
+  });
+  let lineStyles = makeLineStyles();
   let lineStyle = "all";
   const setLineStyle = (style) => {
     if (lines && style !== lineStyle) lines.renderer = lineStyles[style];
@@ -528,6 +579,7 @@ async function main() {
   });
   // Click a location (drawn above the points, so it wins) or a point
   mapEl.view.on("click", async (event) => {
+    if (editorActive()) return;
     const include = [...placeLayers, ...(layerView.suspended ? [] : [layer])];
     const { results } = await mapEl.view.hitTest(event, { include });
     const hit = results.find((r) => r.type === "graphic");
@@ -543,9 +595,34 @@ async function main() {
   mapEl.map.add(ring);
   setUpHoverRing(mapEl.view, ring,
     () => [...placeLayers, ...(layerView.suspended ? [] : [layer])],
-    (hit) => (hit.layer === layer ? pointSizeAt(mapEl.view.scale) * pointScale : mapConfig.locationSymbolSize));
+    (hit) => (hit.layer === layer
+      ? pointSizeAt(mapEl.view.scale) * pointScale
+        * sizeFactor(nationalities.find((n) => n.value === hit.graphic.attributes?.nat) ?? mapConfig.otherClass)
+      : mapConfig.locationSymbolSize));
   document.body.classList.remove("loading");
   showInfo();
+
+  // Local editor: dev server only (never in the published build)
+  if (import.meta.env.DEV) {
+    const [{ startEditor }, { symbologyAdapter }, companiesModule, voyagesModule] = await Promise.all([
+      import("./editor/index.js"), import("./editorSymbology.js"),
+      import("./config/companies.js"), import("./config/voyages.js"),
+    ]);
+    startEditor({
+      textSources: [strings, nationalities, companiesModule.companies, voyagesModule.voyages],
+      cssFile: "src/style.css",
+      symbology: symbologyAdapter({
+        view: mapEl.view, points: layer, lines, mapConfig, nationalities, pointSizeAt,
+        focused: () => lineStyle === "voyage",
+        // Redraw points and lines from the current settings
+        refresh: () => {
+          layer.renderer = pointRenderer(pointScale);
+          lineStyles = makeLineStyles();
+          if (lines) lines.renderer = lineStyles[lineStyle];
+        },
+      }),
+    });
+  }
 }
 
 main().catch((err) => {

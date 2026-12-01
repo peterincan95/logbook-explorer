@@ -19,6 +19,9 @@ export const mapConfig = {
   // beyond the last stop the size stays the same.
   pointSizeByZoom: [[2, 2.1], [5, 3], [8, 5], [11, 8]],
   pointOpacity: 0.7,     // opacity of each point (0-1); overlapping points add up
+  pointOutlineColor: "#000000",
+  pointOutlineOpacity: 0,  // 0-1
+  pointOutlineWidth: 0,    // px; 0 = no outline
   tooltipMinZoom: 7,     // hover tooltips on points start at this zoom level
 
   // Light ring drawn around a hovered log entry or location
@@ -33,13 +36,14 @@ export const mapConfig = {
   showLines: true,
   lineWidth: 0.6,        // px
   lineOpacity: 0.2,      // opacity of each line (0-1); overlapping lines add up
-  // The voyage line while one voyage is shown (popup's Show Voyage button)
   // Single voyage (popup Show Voyage) and Expeditions: bolder line, larger points
   voyageLineWidth: 1.4,
   voyageLineOpacity: 0.9,
   voyagePointScale: 1.5,   // point size x this (points still grow with zoom)
 
   otherPointColor: "#6b6b6b",   // nationalities not listed in nationalities.js
+  // Their own symbol settings, as a nationality can have in nationalities.js
+  otherClass: {},
   locationMarkerColor: "#5e1a24",
 };
 

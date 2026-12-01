@@ -62,10 +62,7 @@ export const strings = {
   info: {
     button: "About this map",                      // accessible name of the info button
     heading: "About the logbooks",
-    description: "The Climatological Database for the World's Oceans (CLIWOC) gathers more than "
-      + "280,000 entries transcribed from the logbooks of "
-      + "European sailing ships during the 18th and 19th centuries, recording each ship's position alongside the wind, weather and sea, and "
-      + "notes on life on board.",
+    description: "The Climatological Database for the World's Oceans (CLIWOC) gathers more than 280,000 entries transcribed from the logbooks of European sailing ships during the 18th and 19th centuries, recording each ship's position alongside the wind, weather and sea, and notes on life on board.",
     howToHeading: "How to use the map",
     steps: [
       "Each line is a ship's voyage, coloured by the ship's nationality. Zoom in to see the daily log entries along it.",
