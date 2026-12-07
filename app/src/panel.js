@@ -70,6 +70,7 @@ export function buildPanel(root, { state, onChange, locations, keywords, years, 
     el("div", { class: "panel-title-row" }, el("h2", { class: "panel-title" }, strings.panelTitle)),
     el("div", { class: "panel-meta" }, count, clear),
     credit,
+    el("p", { class: "panel-credit" }, strings.byline),
     back);
 
   // Sections with a filter applied get a filter icon and a highlighted header.

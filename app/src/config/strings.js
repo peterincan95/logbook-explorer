@@ -35,6 +35,7 @@ export const strings = {
   // Data credit under the summary counts (creditUrl: optional link)
   credit: "Data: CLIWOC 2.1, Climatological Database for the World's Oceans (KNMI)",
   creditUrl: null,
+  byline: "Peter Atwood, 2026",                    // line under the data credit
   clearAll: "Clear filters",                               // TODO: replace
 
   // Point tooltip: ship name over the date, formatted with these Intl options
